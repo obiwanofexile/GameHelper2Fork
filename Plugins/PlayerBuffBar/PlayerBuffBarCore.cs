@@ -49,6 +49,7 @@
             this.iconsQueuedOnEnable = false;
             this.QueueIconDownloads(force: false);
             this.SyncAllWatchlistBuffersFromSettings();
+            this.SyncTrackedSkillsBuffer();
             if (migrated)
             {
                 this.SaveSettings();
@@ -93,7 +94,9 @@
                 ref this.Settings.SettingsBuffBarsSectionOpen))
             {
                 this.DrawBuffBarsSettings();
+                this.DrawTrackedSkillsSettings();
             }
+
 
             if (this.DrawSettingsSection(
                 "section.buff_display",
@@ -195,6 +198,8 @@
 
             ImGui.Checkbox(this.PluginText.Label("settings.enable_this_bar", "Enable this bar", $"PlayerBuffBarEnable_{barIndex}"), ref bar.Enabled);
             ImGui.Checkbox(this.PluginText.Label("settings.show_totems", "Show Totems", $"PlayerBuffBarTotems_{barIndex}"), ref bar.ShowTotems);
+            ImGui.Checkbox(this.PluginText.Label("settings.show_skills", "Show tracked skills", $"PlayerBuffBarSkills_{barIndex}"), ref bar.ShowSkills);
+
             ImGui.Checkbox(this.PluginText.Label("settings.anchor_to_health_bar", "Anchor to health bar", $"PlayerBuffBarAnchor_{barIndex}"), ref bar.AnchorToHealthBar);
             if (!bar.AnchorToHealthBar)
             {
@@ -396,6 +401,9 @@
 
             var activeLookup = this.BuildActiveBuffLookup(buffs);
             this.UpdateTotemEntries();
+            player.TryGetComponent<Actor>(out var skillActor, true);
+            this.UpdateSkillEntries(skillActor);
+
 
             if (this.Settings.DisplayMode != BuffBarDisplayMode.Text)
             {
@@ -661,6 +669,7 @@
 
                 var entries = this.BuildDisplayEntriesForBar(bar.Watchlist, activeLookup);
                 if (bar.ShowTotems) entries.AddRange(this.totemEntries);
+                if (bar.ShowSkills) entries.AddRange(this.skillEntries);
                 var buffRow = entries.Where(e => e.IsActive || this.Settings.ShowInactiveWatchlist).ToList();
                 if (bar.ShowPositionDummy && !bar.AnchorToHealthBar)
                 {
@@ -1065,6 +1074,7 @@
 
                 var entries = this.BuildDisplayEntriesForBar(bar.Watchlist, activeLookup);
                 if (bar.ShowTotems) entries.AddRange(this.totemEntries);
+                if (bar.ShowSkills) entries.AddRange(this.skillEntries);
                 if (entries.Count == 0)
                 {
                     continue;
@@ -1284,6 +1294,12 @@
                 {
                     sb.AppendLine($"{kv.Key} | charges={kv.Value.Charges} timeLeft={kv.Value.TimeLeft} total={kv.Value.TotalTime}");
                 }
+
+                if (player.TryGetComponent<Actor>(out var dumpActor, true))
+                {
+                    this.AppendSkillDump(sb, dumpActor);
+                }
+
 
                 File.WriteAllText(dumpPath, sb.ToString());
                 var count = buffs.StatusEffects.Count;

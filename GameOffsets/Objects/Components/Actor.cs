@@ -66,6 +66,7 @@ namespace GameOffsets.Objects.Components
         [FieldOffset(0x3C)] public uint UnknownIdAndEquipmentInf0; // same as in ActiveSkillDetails.
         //[FieldOffset(0x40)] public int Unknown2;
         [FieldOffset(0x44)] public int PAD_0x44;
+        [FieldOffset(0x4F)] public byte StrideAlignmentPad; // forces the struct size to 0x50 to match the vector stride
 
         public int TotalActiveCooldowns()
         {
