@@ -50,6 +50,7 @@
             this.QueueIconDownloads(force: false);
             this.SyncAllWatchlistBuffersFromSettings();
             this.SyncTrackedSkillsBuffer();
+            this.SyncTrackedMinionsBuffer();
             if (migrated)
             {
                 this.SaveSettings();
@@ -95,6 +96,7 @@
             {
                 this.DrawBuffBarsSettings();
                 this.DrawTrackedSkillsSettings();
+                this.DrawTrackedMinionsSettings();
             }
 
 
@@ -199,6 +201,8 @@
             ImGui.Checkbox(this.PluginText.Label("settings.enable_this_bar", "Enable this bar", $"PlayerBuffBarEnable_{barIndex}"), ref bar.Enabled);
             ImGui.Checkbox(this.PluginText.Label("settings.show_totems", "Show Totems", $"PlayerBuffBarTotems_{barIndex}"), ref bar.ShowTotems);
             ImGui.Checkbox(this.PluginText.Label("settings.show_skills", "Show tracked skills", $"PlayerBuffBarSkills_{barIndex}"), ref bar.ShowSkills);
+            ImGui.Checkbox(this.PluginText.Label("settings.show_minions", "Show tracked minions", $"PlayerBuffBarMinions_{barIndex}"), ref bar.ShowMinions);
+
 
             ImGui.Checkbox(this.PluginText.Label("settings.anchor_to_health_bar", "Anchor to health bar", $"PlayerBuffBarAnchor_{barIndex}"), ref bar.AnchorToHealthBar);
             if (!bar.AnchorToHealthBar)
@@ -403,6 +407,8 @@
             this.UpdateTotemEntries();
             player.TryGetComponent<Actor>(out var skillActor, true);
             this.UpdateSkillEntries(skillActor);
+            this.UpdateMinionEntries(skillActor);
+
 
 
             if (this.Settings.DisplayMode != BuffBarDisplayMode.Text)
@@ -670,6 +676,7 @@
                 var entries = this.BuildDisplayEntriesForBar(bar.Watchlist, activeLookup);
                 if (bar.ShowTotems) entries.AddRange(this.totemEntries);
                 if (bar.ShowSkills) entries.AddRange(this.skillEntries);
+                if (bar.ShowMinions) entries.AddRange(this.minionEntries);
                 var buffRow = entries.Where(e => e.IsActive || this.Settings.ShowInactiveWatchlist).ToList();
                 if (bar.ShowPositionDummy && !bar.AnchorToHealthBar)
                 {
@@ -1075,6 +1082,7 @@
                 var entries = this.BuildDisplayEntriesForBar(bar.Watchlist, activeLookup);
                 if (bar.ShowTotems) entries.AddRange(this.totemEntries);
                 if (bar.ShowSkills) entries.AddRange(this.skillEntries);
+                if (bar.ShowMinions) entries.AddRange(this.minionEntries);
                 if (entries.Count == 0)
                 {
                     continue;

@@ -10,6 +10,7 @@ namespace PlayerBuffBar
     using System.Numerics;
     using System.Text;
     using System.Text.RegularExpressions;
+    using GameHelper;
     using GameHelper.RemoteObjects.Components;
     using ImGuiNET;
 
@@ -63,7 +64,7 @@ namespace PlayerBuffBar
                 }
 
                 var usable = actor.IsSkillUsable.Contains(skillName);
-                var id = Regex.Replace(skillName, "[^A-Za-z0-9]+", "_").Trim('_').ToLowerInvariant();
+                var id = Regex.Replace(skillName, "([a-z0-9])([A-Z])", "$1_$2").ToLowerInvariant();
                 if (actor.ActiveSkillCooldowns.TryGetValue(details.UnknownIdAndEquipmentInfo, out var cooldown))
                 {
                     var charges = Math.Max(0, cooldown.MaxUses - cooldown.TotalActiveCooldowns());
@@ -86,6 +87,11 @@ namespace PlayerBuffBar
                         ChargeCount = -1,
                     });
                 }
+            }
+
+            if (this.Settings.AutoDownloadWikiIcons)
+            {
+                this.iconLoader.RequestDownloads(this.skillEntries.Select(e => e.WatchId));
             }
         }
 
@@ -110,6 +116,17 @@ namespace PlayerBuffBar
                 sb.AppendLine(
                     $"key=0x{key:X} datId={cooldown.ActiveSkillsDatId} maxUses={cooldown.MaxUses} " +
                     $"activeCooldowns={cooldown.TotalActiveCooldowns()} totalCooldownMs={cooldown.TotalCooldownTimeInMs}");
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("=== Deployed records ===");
+            var awakeEntities = Core.States.InGameStateObject.CurrentAreaInstance.AwakeEntities.Values;
+            foreach (var record in actor.DeployedEntityRecords)
+            {
+                var path = awakeEntities.FirstOrDefault(e => e.Id == (uint)record.EntityId)?.Path ?? "?";
+                sb.AppendLine(
+                    $"entityId={record.EntityId} datId={record.ActiveSkillsDatId} type={record.DeployedObjectType} " +
+                    $"counter={record.Counter} path={path}");
             }
         }
     }

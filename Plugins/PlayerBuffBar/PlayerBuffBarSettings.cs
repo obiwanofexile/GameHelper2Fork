@@ -21,6 +21,9 @@ namespace PlayerBuffBar
 
         public bool ShowSkills;
 
+        public bool ShowMinions;
+
+
         public bool AnchorToHealthBar = true;
 
         public bool ShowPositionDummy;
@@ -139,6 +142,8 @@ namespace PlayerBuffBar
         public List<string> Watchlist = new();
 
         public List<string> TrackedSkills = new();
+
+        public List<string> TrackedMinions = new();
 
         public void EnsureBuffBarSlots()
         {
