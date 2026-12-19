@@ -36,6 +36,8 @@
 
         private string SettingPathname => Path.Join(DllDirectory, "config", "settings.txt");
         private string NewGroupName = string.Empty;
+        private string searchDumpStatus = string.Empty;
+
 
         private static readonly Dictionary<string, ContentInfo> MapTags = [];
         private static readonly Dictionary<string, ContentInfo> MapPlain = [];
@@ -155,10 +157,15 @@
         {
             #region SettingsUI
             ImGui.SeparatorText("Search Maps");
-            ImGui.InputTextWithHint("Search Map", "You can search multiple maps at once using a comma separator ','", ref Settings.SearchQuery, 256);
+            ImGui.InputTextWithHint("Search Map", "Comma-separated terms; prefix a term with '-' to exclude it (e.g. Conquerors_Endgame, -Recruits)", ref Settings.SearchQuery, 256);
             ImGui.SameLine();
             if (ImGui.SmallButton("Clear"))
                 Settings.SearchQuery = string.Empty;
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Dump search data"))
+                DumpSearchData();
+            if (!string.IsNullOrEmpty(searchDumpStatus))
+                ImGui.TextUnformatted(searchDumpStatus);
             ImGui.SeparatorText("Show shortest path to");
             DrawUnifiedCategories();
 
@@ -423,17 +430,8 @@
                     .SelectMany(tower => tower.Maps)
                     .Select(NormalizeName),
                 StringComparer.OrdinalIgnoreCase);
-            var searchQuery = NormalizeName(Settings.SearchQuery);
-            bool doSearch = !string.IsNullOrWhiteSpace(searchQuery);
-            List<string> searchList = [];
-            if (doSearch)
-            {
-                searchList = searchQuery
-                    .Split(',', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(NormalizeName)
-                    .Where(s => !string.IsNullOrWhiteSpace(s))
-                    .ToList();
-            }
+            bool doSearch = !string.IsNullOrWhiteSpace(Settings.SearchQuery);
+            ParseSearchTerms(Settings.SearchQuery, out var searchList, out var searchExcludeList);
             float resScale = ComputeDisplayScale(Settings.BaseWidth, Settings.BaseHeight);
             float uiScale = Math.Clamp(Settings.ScaleMultiplier * resScale, 0.5f, 4.0f);
             using (new FontScaleScope(uiScale))
@@ -511,7 +509,9 @@
                         continue;
                     if (!IsPrintableUnicode(mapName))
                         continue;
-                    var matchesSearch = !doSearch || searchList.Any(searchTerm => MatchesSearch(nd, mapName, searchTerm));
+                    var matchesSearch = !doSearch ||
+                        ((searchList.Count == 0 || searchList.Any(searchTerm => MatchesSearch(nd, mapName, searchTerm)))
+                         && !searchExcludeList.Any(excludeTerm => MatchesSearch(nd, mapName, excludeTerm)));
                     if (!matchesSearch)
                         continue;
 
@@ -1396,11 +1396,111 @@
             return Luminance(background) > Luminance(foreground) ? background : foreground;
         }
 
+        private static void ParseSearchTerms(string query, out List<string> include, out List<string> exclude)
+        {
+            include = [];
+            exclude = [];
+            if (string.IsNullOrWhiteSpace(query))
+                return;
+
+            foreach (var term in query.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var normalized = NormalizeName(term);
+                if (normalized.StartsWith('-'))
+                {
+                    var excluded = NormalizeName(normalized[1..]);
+                    if (!string.IsNullOrWhiteSpace(excluded))
+                        exclude.Add(excluded);
+                }
+                else if (!string.IsNullOrWhiteSpace(normalized))
+                {
+                    include.Add(normalized);
+                }
+            }
+        }
+
         private static bool MatchesSearch(NodeData node, string mapName, string searchTerm)
         {
             return mapName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
                    HasAtlasContent(node, searchTerm);
         }
+
+        private static string ExplainSearchMatch(NodeData node, string mapName, string term)
+        {
+            var nameHit = mapName.Contains(term, StringComparison.OrdinalIgnoreCase);
+            var contentHits = node.ContentDisplay.Concat(node.RawContents)
+                .Where(content => content.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return $"'{term}': name={nameHit}, content=[{string.Join(", ", contentHits)}]";
+        }
+
+        private void DumpSearchData()
+        {
+            var dumpPath = Path.Join(DllDirectory, "atlas2_search_dump.txt");
+            try
+            {
+                if (nodeCache.Count == 0)
+                {
+                    searchDumpStatus = "Dump failed: open the atlas first.";
+                    return;
+                }
+
+                ParseSearchTerms(Settings.SearchQuery, out var include, out var exclude);
+                var sb = new StringBuilder();
+                sb.AppendLine("=== Atlas2 search dump ===");
+                sb.AppendLine($"query=\"{Settings.SearchQuery}\" include=[{string.Join(", ", include)}] exclude=[{string.Join(", ", exclude)}]");
+                sb.AppendLine();
+
+                int matched = 0;
+                foreach (var nd in nodeCache.OrderBy(n => n.Index))
+                {
+                    var mapName = nd.MapName ?? string.Empty;
+                    string verdict;
+                    var details = new List<string>();
+                    if (string.IsNullOrWhiteSpace(mapName))
+                    {
+                        verdict = "SKIPPED (empty name)";
+                    }
+                    else if (!IsPrintableUnicode(mapName))
+                    {
+                        verdict = "SKIPPED (non-printable name)";
+                    }
+                    else
+                    {
+                        bool included = include.Count == 0 || include.Any(term => MatchesSearch(nd, mapName, term));
+                        foreach (var term in include)
+                            details.Add("include " + ExplainSearchMatch(nd, mapName, term));
+                        bool excludedHit = exclude.Any(term => MatchesSearch(nd, mapName, term));
+                        foreach (var term in exclude)
+                            details.Add("exclude " + ExplainSearchMatch(nd, mapName, term));
+                        bool shown = included && !excludedHit;
+                        if (shown)
+                            matched++;
+                        verdict = shown ? "MATCH" : "NO MATCH";
+                    }
+
+                    sb.AppendLine($"[{nd.Index}] {verdict} name=\"{mapName}\" id={nd.InternalId} type={nd.Type}");
+                    sb.AppendLine($"    tags=[{string.Join(", ", nd.Tags ?? new List<string>())}]");
+                    sb.AppendLine($"    contentDisplay=[{string.Join(", ", nd.ContentDisplay ?? new List<string>())}]");
+                    sb.AppendLine($"    contentDisplayAll=[{string.Join(", ", nd.ContentDisplayAll ?? new List<string>())}]");
+                    sb.AppendLine($"    rawContents=[{string.Join(", ", nd.RawContents ?? new List<string>())}]");
+                    foreach (var line in details)
+                        sb.AppendLine($"    {line}");
+                    sb.AppendLine();
+                }
+
+                File.WriteAllText(dumpPath, sb.ToString());
+                searchDumpStatus = $"Dump saved ({matched} matching of {nodeCache.Count} nodes): Plugins/Atlas2/atlas2_search_dump.txt";
+                Console.WriteLine($"[Atlas2] Wrote search dump for {nodeCache.Count} nodes to {dumpPath}");
+            }
+            catch (Exception ex)
+            {
+                searchDumpStatus = $"Dump failed: {ex.Message}";
+                Console.WriteLine($"[Atlas2] Search dump failed: {ex}");
+            }
+        }
+
 
         private static bool IsCorruptedNexus(NodeData node)
         {
