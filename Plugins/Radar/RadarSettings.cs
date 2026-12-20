@@ -775,6 +775,8 @@ namespace Radar
             this.BaseIcons.TryAdd("Magic Chests", new IconPicker(iconPathName, 1, 13, 20, IconSize));
             this.BaseIcons.TryAdd("Rare Chests", new IconPicker(iconPathName, 4, 48, 20, IconSize));
             this.BaseIcons.TryAdd("All Other Chest", new IconPicker(iconPathName, 6, 9, 20, IconSize));
+            this.BaseIcons.TryAdd("Conqueror Supplies Chest", new IconPicker(iconPathName, 6, 9, 30, IconSize));
+            this.BaseIcons.TryAdd("Essence", new IconPicker(iconPathName, 7, 0, 40, IconSize));
             this.BaseIcons.TryAdd("Rune", new IconPicker(iconPathName, 5, 13, 50, IconSize));
             this.BaseIcons.TryAdd("Shrine", new IconPicker(iconPathName, 7, 0, 30, IconSize));
             this.BaseIcons.TryAdd("Friendly", new IconPicker(iconPathName, 1, 0, 10, IconSize));

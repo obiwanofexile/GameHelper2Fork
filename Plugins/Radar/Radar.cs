@@ -53,6 +53,9 @@ namespace Radar
         private readonly List<Vector2> supplyPins = new();
         private long nextSupplyPinRefreshMs;
 
+        private const string ConquerorSuppliesChestPath = "Metadata/Chests/Conquerors/SuppliesChestCampaign";
+        private const string EssenceMonolithPath = "Metadata/MiscellaneousObjects/Monolith";
+
         private readonly string delveChestStarting = "Metadata/Chests/DelveChests/";
         private readonly Dictionary<uint, string> delveChestCache = new();
 
@@ -1056,7 +1059,7 @@ namespace Radar
         {
             var fgDraw = ImGui.GetWindowDrawList();
             var currentAreaInstance = Core.States.InGameStateObject.CurrentAreaInstance;
-
+         
             foreach (var tgtKV in currentAreaInstance.TgtTilesLocations)
             {
                 if (tgtKV.Key.StartsWith(TempleTgtPrefix) && tgtKV.Key.EndsWith(":1-y:1"))
@@ -1095,8 +1098,8 @@ namespace Radar
 
                     this.DrawIconAtTgtLocations(fgDraw, mapCenter, trackingPos, trackingHeight, tgtKV.Value, stairsIcon, iconSizeMultiplier);
                 }
+                }
             }
-        }
 
         private void DrawIconAtTgtLocations(
             ImDrawListPtr fgDraw,
@@ -1215,6 +1218,13 @@ namespace Radar
                 }
 
                 var ePos = new Vector2(entityRender.GridPosition.X, entityRender.GridPosition.Y);
+
+                if (entityValue.Path.StartsWith(EssenceMonolithPath, StringComparison.Ordinal))
+                {
+                    this.RecordTrackedNode("base", "Essence", ePos, entityRender.TerrainHeight);
+                    continue;
+                }
+
                 var fpos = Helper.DeltaInWorldToMapDelta(ePos - pPos, entityRender.TerrainHeight - trackingHeight);
                 var screenPos = mapCenter + fpos;
                 if (screenPos.X < clipMin.X - clipPadding || screenPos.X > clipMax.X + clipPadding ||
@@ -1301,6 +1311,13 @@ namespace Radar
 
                         break;
                     case EntityTypes.Chest:
+                        if (entityValue.Path.StartsWith(ConquerorSuppliesChestPath, StringComparison.Ordinal))
+                        {
+                            // Track like static nodes so it can be discovered from SleepingEntities and persist once seen.
+                            this.RecordTrackedNode("base", "Conqueror Supplies Chest", ePos, entityRender.TerrainHeight);
+                            break;
+                        }
+
                         var strongboxKey = RadarSettings.StrongboxKeyForPath(entityValue.Path);
                         if (strongboxKey != null)
                         {
@@ -1671,6 +1688,12 @@ namespace Radar
                 var ePos = new Vector2(er.GridPosition.X, er.GridPosition.Y);
                 var eId = entity.Key.id;
 
+                if (ev.Path.StartsWith(EssenceMonolithPath, StringComparison.Ordinal))
+                {
+                    this.RecordTrackedNode("base", "Essence", ePos, er.TerrainHeight);
+                    continue;
+                }
+
                 if (isLoathsomeMire)
                 {
                     TryAdd(eId, ePos, this.Settings.DeliriumIcons["Loathsome Mire"]);
@@ -1704,6 +1727,12 @@ namespace Radar
                         break;
 
                     case EntityTypes.Chest:
+                        if (ev.Path.StartsWith(ConquerorSuppliesChestPath, StringComparison.Ordinal))
+                        {
+                            this.RecordTrackedNode("base", "Conqueror Supplies Chest", ePos, er.TerrainHeight);
+                            break;
+                        }
+
                         // Tracked strongboxes get their paths from the per-map cache pass below
                         // (covers far, sleeping-only ones), so skip them here.
                         if (RadarSettings.StrongboxKeyForPath(ev.Path) != null)
@@ -2236,13 +2265,26 @@ namespace Radar
                 return;
             }
 
-            var strongboxKey = RadarSettings.StrongboxKeyForPath(entity.Path);
-            if (strongboxKey == null || !entity.TryGetComponent<Render>(out var render))
+            if (!entity.TryGetComponent<Render>(out var render))
             {
                 return;
             }
 
             var gridPos = render.GridPosition;
+
+            if (entity.Path.StartsWith(ConquerorSuppliesChestPath, StringComparison.Ordinal))
+            {
+                var suppliesKey = $"base|Conqueror Supplies Chest|{(int)gridPos.X}|{(int)gridPos.Y}";
+                this.trackedNodes.TryRemove(suppliesKey, out _);
+                return;
+            }
+
+            var strongboxKey = RadarSettings.StrongboxKeyForPath(entity.Path);
+            if (strongboxKey == null)
+            {
+                return;
+            }
+
             var key = $"strongbox|{strongboxKey}|{(int)gridPos.X}|{(int)gridPos.Y}";
             this.trackedNodes.TryRemove(key, out _);
         }
@@ -2274,6 +2316,16 @@ namespace Radar
                 return ("abyss", "Abyss Pit");
             }
 
+            if (path.StartsWith(ConquerorSuppliesChestPath, StringComparison.Ordinal))
+            {
+                return ("base", "Conqueror Supplies Chest");
+            }
+
+            if (path.StartsWith(EssenceMonolithPath, StringComparison.Ordinal))
+            {
+                return ("base", "Essence");
+            }
+
             var strongboxKey = RadarSettings.StrongboxKeyForPath(path);
             if (strongboxKey != null)
             {
@@ -2288,7 +2340,20 @@ namespace Radar
         /// </summary>
         private IconPicker? ResolveTrackedIcon(string category, string iconKey)
         {
-            var dict = category == "strongbox" ? this.Settings.StrongboxIcons : this.Settings.AbyssIcons;
+            Dictionary<string, IconPicker> dict;
+            if (category == "strongbox")
+            {
+                dict = this.Settings.StrongboxIcons;
+            }
+            else if (category == "base")
+            {
+                dict = this.Settings.BaseIcons;
+            }
+            else
+            {
+                dict = this.Settings.AbyssIcons;
+            }
+
             return dict.TryGetValue(iconKey, out var icon) ? icon : null;
         }
 
@@ -2303,7 +2368,9 @@ namespace Radar
             var anyEnabled =
                 (this.Settings.AbyssIcons.TryGetValue("Abyss Crack", out var crackIcon) && crackIcon.Draw) ||
                 (this.Settings.AbyssIcons.TryGetValue("Abyss Pit", out var pitIcon) && pitIcon.Draw) ||
-                this.Settings.StrongboxIcons.Values.Any(i => i.Draw);
+                this.Settings.StrongboxIcons.Values.Any(i => i.Draw) ||
+                (this.Settings.BaseIcons.TryGetValue("Conqueror Supplies Chest", out var suppliesChestIcon) && suppliesChestIcon.Draw) ||
+                (this.Settings.BaseIcons.TryGetValue("Essence", out var essenceIcon) && essenceIcon.Draw);
             if (!anyEnabled)
             {
                 return;
